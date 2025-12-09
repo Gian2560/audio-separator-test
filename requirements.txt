@@ -1,0 +1,24 @@
+# --- Deep Learning Core (A6000 Optimized) ---
+# [and-cuda] descarga automáticamente las librerías CUDA compatibles
+# Esto es vital para tu RTX A6000
+tensorflow[and-cuda]
+
+# --- Audio Processing ---
+librosa
+soundfile
+musdb           # Gestión del dataset
+ffmpeg-python   # Wrapper para el FFmpeg que instalamos
+
+# --- Data Science & Manipulación ---
+numpy
+pandas          # FALTABA: Vital para manejo de datos estructurados
+scikit-learn    # Para métricas y split train/test
+matplotlib      # Para graficar espectrogramas
+
+# --- Herramientas de Desarrollo ---
+tqdm            # Barra de progreso
+jupyter         # FALTABA: Para correr tus notebooks .ipynb
+ipykernel       # Kernel para los notebooks
+
+# --- Opcionales (Recomendados para visualizar el modelo) ---
+pydot

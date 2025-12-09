@@ -1,0 +1,34 @@
+
+# Python
+__pycache__/
+*.py[cod]
+.env
+venv/
+
+# Datos y Audio (¡CRUCIAL!)
+data/
+*.wav
+*.mp3
+*.flac
+*.npy
+
+# Modelos y Entrenamiento
+saved_models/
+logs/
+*.h5
+*.keras
+*.tflite
+*.chk
+
+# Jupyter
+.ipynb_checkpoints
+
+# Ignorar binarios locales y herramientas
+bin/
+tools/
+ffmpeg
+ffprobe
+audio_project/
+
+# Configuración de editor (para no subir tus rutas absolutas)
+.vscode/
