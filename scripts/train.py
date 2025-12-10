@@ -5,6 +5,7 @@ import sys
 import tensorflow as tf
 from tensorflow.keras.callbacks import ModelCheckpoint, EarlyStopping, ReduceLROnPlateau, TensorBoard
 from datetime import datetime
+from tensorflow.keras import mixed_precision
 
 # Truco para importar módulos desde src/
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -12,6 +13,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from src.config import *
 from src.dataset import get_dataset
 from src.model import build_deeplab_audio
+
 
 def main():
     # 1. Configuración de GPU (Evitar errores de memoria si hay fragmentación)
@@ -37,7 +39,7 @@ def main():
     model = build_deeplab_audio(
         input_shape=INPUT_SHAPE, 
         num_classes=NUM_CHANNELS,  # <--- CAMBIAR ESTO
-        backbone='small'
+        backbone='large'
     )
     
     # Compilar
@@ -55,17 +57,17 @@ def main():
     callbacks = [
         # Guardar solo el MEJOR modelo (si val_loss baja)
         ModelCheckpoint(
-            filepath=os.path.join(CHECKPOINT_DIR, 'best_model.keras'),
+            filepath=os.path.join(CHECKPOINT_DIR, 'best_model_loss.keras'),
             monitor='val_loss',
             save_best_only=True,
             mode='min',
             verbose=1
         ),
-        # Detener si no mejora en 10 épocas (paciencia)
-        EarlyStopping(monitor='val_loss', patience=10, verbose=1, restore_best_weights=True),
+        # Detener si no mejora en 40 épocas (paciencia)
+        EarlyStopping(monitor='val_loss', patience=40, verbose=1, restore_best_weights=True),
         
         # Bajar Learning Rate si se estanca (Fine tuning automático)
-        ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=3, verbose=1, min_lr=1e-6),
+        ReduceLROnPlateau(monitor='val_loss', factor=0.7, patience=8, verbose=1, min_lr=1e-5),
         
         # Gráficas para TensorBoard
         TensorBoard(log_dir=os.path.join(BASE_DIR, 'logs', run_id))
