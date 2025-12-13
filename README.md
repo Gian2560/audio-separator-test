@@ -89,4 +89,30 @@ python scripts/preprocess_data.py
 ```
 
 Deberías ver una barra de progreso procesando las canciones.
-python scripts/preprocess_data.py
+
+### 7. Entrenamiento del Modelo
+Una vez generados los archivos `.npy`, inicia el entrenamiento. El script cargará la configuración desde `src/config.py`.
+
+**Recomendación para Servidores (SSH):** Usa `tmux` para evitar que el entrenamiento se corte si se desconecta tu sesión.
+
+```bash
+# 1. Crear sesión persistente
+tmux new -s training
+
+# 2. Activar entorno
+source audio_project/bin/activate
+
+# 3. Iniciar entrenamiento
+python scripts/train.py
+```
+
+**Nota:** Para salir de `tmux` sin detener el proceso, presiona `Ctrl+B`, suelta, y luego `D`. Para volver a entrar: `tmux attach -t training`.
+
+### 8. Monitoreo con TensorBoard
+Para visualizar las métricas en tiempo real (Loss, SDR, Learning Rate) y ver las gráficas de espectrogramas predichos:
+
+Bash
+
+# Ejecutar en otra terminal
+tensorboard --logdir logs/fit
+Si estás en un servidor remoto, asegúrate de reenviar el puerto 6006 o usar VS Code Port Forwarding.
