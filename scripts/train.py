@@ -1,22 +1,20 @@
-# Script principal de entrenamiento
-
 import os
 import sys
 import tensorflow as tf
+from tensorflow.keras import mixed_precision # <--- IMPORTANTE
 from tensorflow.keras.callbacks import ModelCheckpoint, EarlyStopping, ReduceLROnPlateau, TensorBoard
 from datetime import datetime
-from tensorflow.keras import mixed_precision
 
-# Truco para importar módulos desde src/
+# --- CONFIGURACIÓN DE RUTAS ---
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from src.config import *
 from src.dataset import get_dataset
-from src.model import build_deeplab_audio
-
+from src.model_dttnet import build_dttnet
+from src.callbacks import SDRMetricCallback
 
 def main():
-    # 1. Configuración de GPU (Evitar errores de memoria si hay fragmentación)
+    # 1. Configuración de Hardware (A6000)
     gpus = tf.config.list_physical_devices('GPU')
     if gpus:
         try:
@@ -26,61 +24,73 @@ def main():
         except RuntimeError as e:
             print(e)
 
-    print("🚀 Preparando entrenamiento...")
+    # --- ACTIVAR MIXED PRECISION (Recomendación de GPT) ---
+    # Esto hace que la A6000 vuele y use menos RAM, manteniendo precisión final en float32.
+    policy = mixed_precision.Policy('mixed_float16')
+    mixed_precision.set_global_policy(policy)
+    print(f"⚡ Mixed Precision activado: {policy.name}")
+
+    print("🚀 Preparando entrenamiento con DTTNet (SOTA + PowerLaw + L1)...")
     
-    # 2. Cargar Datos (El Data Loader que creaste)
-    # Usamos BATCH_SIZE de config.py (64 para tu A6000)
+    # 2. Cargar Datos
+    # (dataset.py ya entrega compresión de potencia ^0.5, validado por GPT como "mejor que log")
     train_ds = get_dataset('train', batch_size=BATCH_SIZE)
     val_ds = get_dataset('test', batch_size=BATCH_SIZE, shuffle=False)
 
-    # 3. Construir Modelo
-    # Usamos backbone='large' porque tienes una A6000. Si falla memoria, cambia a 'small'.
-    print(f"🏗️ Construyendo DeepLabV3+ (Backbone: MobileNetV3-Large)...")
-    model = build_deeplab_audio(
+    # 3. Construir Modelo DTTNet
+    print(f"🏗️ Construyendo Arquitectura DTTNet...")
+    model = build_dttnet(
         input_shape=INPUT_SHAPE, 
-        num_classes=NUM_CHANNELS,  # <--- CAMBIAR ESTO
-        backbone='large'
+        num_classes=NUM_CHANNELS,
+        g=32,       
+        n_layers=3, 
+        repeats=4    
     )
     
-    # Compilar
-    # Loss: Mean Absolute Error (MAE) es estándar para máscaras de audio (regresión de 0 a 1)
-    optimizer = tf.keras.optimizers.Adam(learning_rate=LEARNING_RATE)
-    model.compile(optimizer=optimizer, loss='mean_absolute_error', metrics=['accuracy'])
+    # 4. Compilar
+    # GPT confirmó: "Loss = L1( target_spec , predicted_spec )" es CORRECTO.
+    loss_fn = tf.keras.losses.MeanAbsoluteError()
+    
+    # Optimizador AdamW
+    # Al usar mixed_precision, a veces es bueno asegurar que epsilon sea estable, pero default va bien.
+    optimizer = tf.keras.optimizers.AdamW(learning_rate=2e-4)
+    
+    # IMPORTANTE: En mixed_precision, el loss scaling se maneja automáticamente en .fit() usualmente,
+    # pero definimos jit_compile=False para evitar conflictos con RNNs complejos a veces.
+    model.compile(
+        optimizer=optimizer, 
+        loss=loss_fn, 
+        metrics=['mse'] 
+    )
     
     model.summary()
 
-    # 4. Definir Callbacks (Los salvavidas)
-    
-    # Nombre único para guardar logs (ej: 20251209-1755_deeplab)
-    run_id = datetime.now().strftime("%Y%m%d-%H%M")
+    # 5. Callbacks
+    run_id = datetime.now().strftime("%Y%m%d-%H%M_dttnet_powerlaw")
     
     callbacks = [
-        # Guardar solo el MEJOR modelo (si val_loss baja)
         ModelCheckpoint(
-            filepath=os.path.join(CHECKPOINT_DIR, 'best_model_loss.keras'),
+            filepath=os.path.join(CHECKPOINT_DIR, 'best_dttnet_model.keras'),
             monitor='val_loss',
             save_best_only=True,
             mode='min',
             verbose=1
         ),
-        # Detener si no mejora en 40 épocas (paciencia)
-        EarlyStopping(monitor='val_loss', patience=40, verbose=1, restore_best_weights=True),
+        EarlyStopping(monitor='val_loss', patience=30, verbose=1, restore_best_weights=True),
+        ReduceLROnPlateau(monitor='val_loss', factor=0.5, patience=10, verbose=1, min_lr=1e-6),
+        TensorBoard(log_dir=os.path.join(BASE_DIR, 'logs', run_id)),
         
-        # Bajar Learning Rate si se estanca (Fine tuning automático)
-        ReduceLROnPlateau(monitor='val_loss', factor=0.7, patience=8, verbose=1, min_lr=1e-5),
-        
-        # Gráficas para TensorBoard
-        TensorBoard(log_dir=os.path.join(BASE_DIR, 'logs', run_id))
+        # Tu juez de calidad real
+        SDRMetricCallback(validation_data=val_ds, batch_size=BATCH_SIZE)
     ]
 
-    # Crear carpeta de checkpoints si no existe
     if not os.path.exists(CHECKPOINT_DIR):
         os.makedirs(CHECKPOINT_DIR)
 
-    # 5. ¡ENTRENAR! 🔥
-    print(f"\n🔥 Iniciando entrenamiento por {EPOCHS} épocas...")
-    print(f"   - Batch Size: {BATCH_SIZE}")
-    print(f"   - Logs en: logs/{run_id}")
+    # 6. Entrenar
+    print(f"\n🔥 Iniciando entrenamiento DTTNet por {EPOCHS} épocas...")
+    print(f"   - Loss: L1 (MeanAbsoluteError)")
+    print(f"   - Target: Espectrograma Real (Compresión ^0.5)")
     
     history = model.fit(
         train_ds,
@@ -90,11 +100,9 @@ def main():
     )
     
     print("✅ Entrenamiento finalizado.")
-    
-    # Guardar modelo final
-    final_path = os.path.join(CHECKPOINT_DIR, f'final_model_{run_id}.keras')
+    final_path = os.path.join(CHECKPOINT_DIR, f'final_dttnet_{run_id}.keras')
     model.save(final_path)
-    print(f"💾 Modelo guardado en: {final_path}")
+    print(f"💾 Modelo final guardado en: {final_path}")
 
 if __name__ == "__main__":
     main()

@@ -4,7 +4,7 @@ import os
 # Tienes 48GB VRAM.
 # 128 es ideal, pero si te da error de memoria, baja a 64 o 32.
 BATCH_SIZE = 8        
-EPOCHS = 100
+EPOCHS = 500
 LEARNING_RATE = 1e-4
 
 # --- AUDIO CONFIG ---
