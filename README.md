@@ -1,6 +1,6 @@
 # Audio Separator Core
 
-Proyecto de separación de fuentes de audio (Music Source Separation) utilizando **DeepLabV3+ con backbone MobileNetV3**.
+Proyecto de separación de fuentes de audio (Music Source Separation) utilizando **DNNET**.
 Diseñado para entrenamiento de alto rendimiento en GPU NVIDIA A6000 y optimizado para inferencia en tiempo real en dispositivos móviles (Android/TFLite).
 
 ## 📂 Estructura del Proyecto
